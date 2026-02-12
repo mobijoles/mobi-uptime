@@ -19,35 +19,58 @@ async function postRows(rows) {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
 
-  // Login
-  await page.goto(DASH_URL, { waitUntil: "networkidle" });
+  // ---------- LOGIN (Element UI inputs) ----------
+  await page.goto(DASH_URL, { waitUntil: "domcontentloaded" });
 
-  // TODO: update selectors if your login inputs are different
-  await page.fill('input[name="email"]', USER);
-  await page.fill('input[name="password"]', PASS);
-  await page.click('button[type="submit"]');
-  await page.waitForLoadState("networkidle");
+  // wait for inputs
+  await page.waitForSelector(".el-input__inner", { timeout: 60000 });
 
-  // Stations table
-  await page.goto(STATIONS_URL, { waitUntil: "networkidle" });
+  const inputs = page.locator(".el-input__inner");
 
-  // Load all rows (infinite scroll friendly)
+  // 1st input: email/user
+  await inputs.nth(0).fill(USER);
+
+  // 2nd input: password (Element UI sometimes uses type="text" with autocomplete="new-password")
+  await inputs.nth(1).fill(PASS);
+
+  // click login button (try common texts)
+  const loginBtn = page
+    .locator("button")
+    .filter({ hasText: /login|log in|sign in|ingresar|iniciar/i })
+    .first();
+
+  if ((await loginBtn.count()) > 0) {
+    await loginBtn.click();
+  } else {
+    // fallback: press Enter on password field
+    await inputs.nth(1).press("Enter");
+  }
+
+  await page.waitForLoadState("domcontentloaded");
+
+  // ---------- GO TO STATIONS TABLE ----------
+  await page.goto(STATIONS_URL, { waitUntil: "domcontentloaded" });
+
+  // ---------- LOAD ALL ROWS (infinite scroll friendly) ----------
   let last = 0;
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 40; i++) {
     const count = await page.locator("table tbody tr").count();
     if (count === last) break;
     last = count;
-    await page.mouse.wheel(0, 3000);
-    await page.waitForTimeout(800);
+    await page.mouse.wheel(0, 4000);
+    await page.waitForTimeout(900);
   }
 
   const scrapedAt = new Date().toISOString();
 
-  const data = await page.$$eval("table tbody tr", trs =>
-    trs.map(tr => {
-      const tds = Array.from(tr.querySelectorAll("td")).map(td => td.innerText.trim());
+  // ---------- EXTRACT TABLE ----------
+  const data = await page.$$eval("table tbody tr", (trs) =>
+    trs.map((tr) => {
+      const tds = Array.from(tr.querySelectorAll("td")).map((td) =>
+        td.innerText.trim()
+      );
 
-      // Venue is your 9th column => index 8
+      // Venue is 9th column => index 8 (0-based)
       return {
         station_id: tds[1] || "",
         station_name: tds[2] || "",
@@ -59,11 +82,19 @@ async function postRows(rows) {
   );
 
   const rows = data
-    .filter(r => r.venue && r.venue !== "Test")
-    .map(r => [scrapedAt, r.station_id, r.station_name, r.venue, r.status, r.last_online]);
+    .filter((r) => r.venue && r.venue !== "Test")
+    .map((r) => [
+      scrapedAt,
+      r.station_id,
+      r.station_name,
+      r.venue,
+      r.status,
+      r.last_online
+    ]);
 
   if (rows.length) await postRows(rows);
 
   await browser.close();
   console.log(`Pushed ${rows.length} rows`);
 })();
+
