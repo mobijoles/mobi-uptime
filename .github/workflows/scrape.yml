@@ -1,0 +1,28 @@
+name: Scrape stations
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: npm install
+
+      - run: npx playwright install --with-deps
+
+      - run: node scrape_stations.js
+        env:
+          DASH_URL: ${{ secrets.DASH_URL }}
+          STATIONS_URL: ${{ secrets.STATIONS_URL }}
+          DASH_USER: ${{ secrets.DASH_USER }}
+          DASH_PASS: ${{ secrets.DASH_PASS }}
+          SHEET_ENDPOINT: ${{ secrets.SHEET_ENDPOINT }}
